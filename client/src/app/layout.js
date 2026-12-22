@@ -11,7 +11,7 @@ const inter = Inter({
 
 export const metadata = {
   title: "Expert Analyzer — AI Resume & JD Match Engine",
-  description: "Dual-engine AI resume analyzer with personalized 30-60-90 day technical roadmaps. Elevate your profile with mathematical precision and expert-level gap analysis.",
+  description: "Dual-engine AI resume analyzer with custom-day & 30-60-90 day technical roadmaps, gap analysis, downloads, and shareable report links.",
 };
 
 export default function RootLayout({ children }) {

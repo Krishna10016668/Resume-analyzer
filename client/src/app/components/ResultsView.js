@@ -18,12 +18,14 @@ export default function ResultsView({ result, onBack, onSave, isSharedView = fal
   const { isSignedIn, getToken } = useAuth();
   const [shareToast, setShareToast] = useState(null);
   const [sharing, setSharing] = useState(false);
-  const [cachedShareUrl, setCachedShareUrl] = useState(null);
+  const [shareCache, setShareCache] = useState(null);
 
   const report = normalizeReport(result);
   if (!report) return null;
 
   const { score, matchedSkills, missingSkills, summary, roadmapDays, roadmapPhases } = report;
+  const reportKey = report.id || "unsaved";
+  const cachedShareUrl = shareCache && shareCache.key === reportKey ? shareCache.url : null;
   const circumference = 2 * Math.PI * 70;
   const offset = circumference - (circumference * score) / 100;
   const { color: scoreColor, label: scoreLabel, subtitle: scoreSubtitle } = getScoreMeta(score);
@@ -68,7 +70,7 @@ export default function ResultsView({ result, onBack, onSave, isSharedView = fal
           shareUrl = await getOrCreateShareUrl({ report, getToken });
         }
         if (shareUrl) {
-          setCachedShareUrl(shareUrl);
+          setShareCache({ key: reportKey, url: shareUrl });
         }
       }
 

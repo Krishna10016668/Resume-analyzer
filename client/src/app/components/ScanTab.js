@@ -119,6 +119,7 @@ export default function ScanTab({ onResult }) {
               setFile(f);
             } else {
               setError("Only PDF resumes are supported.");
+              e.target.value = "";
             }
           }} style={{display:'none'}} />
           {file ? (

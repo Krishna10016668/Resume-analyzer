@@ -8,9 +8,6 @@ import multer from 'multer';
 // UPDATE 2: Fixed the notorious Windows crash bug by explicitly targeting the library's root function file
 import pdf from 'pdf-parse/lib/pdf-parse.js';
 
-// UPDATE 3: Imported path tools to rebuild '__dirname', which doesn't exist natively in modern ESM.
-import path from 'path';
-import { fileURLToPath } from 'url';
 import { randomUUID } from 'crypto';
 
 // 2. Import the Vercel AI SDK
@@ -23,27 +20,116 @@ import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import pg from 'pg';
 
-// ESM equivalent of __dirname
-// UPDATE 4: Reconstructed __dirname to allow the server to locate your frontend files.
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
 // Initialize the server
 const app = express();
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
 const PORT = process.env.PORT || 3000;
 
 // Turn on the database connection
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+pool.on('error', (err) => {
+    console.error('Unexpected PostgreSQL pool error:', err);
+});
 const adapter = new PrismaPg(pool);
 const prisma = new PrismaClient({ adapter });
 
-app.use(cors());
-app.use(express.json());
+// Security headers for API responses
+app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    next();
+});
+
+// Enforce CORS allowlist when ALLOWED_ORIGINS (or CLERK_AUTHORIZED_PARTIES) is configured
+const configuredOrigins = (process.env.ALLOWED_ORIGINS || process.env.CLERK_AUTHORIZED_PARTIES || '')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+
+if (configuredOrigins.length === 0) {
+    console.warn('CORS warning: ALLOWED_ORIGINS is not set; allowing all origins. Set ALLOWED_ORIGINS in production.');
+}
+
+app.use(cors({
+    origin(origin, callback) {
+        // Allow non-browser / same-origin / health check requests with no Origin header
+        if (!origin || configuredOrigins.length === 0) {
+            return callback(null, true);
+        }
+        if (configuredOrigins.includes(origin)) {
+            return callback(null, true);
+        }
+        return callback(new Error('Not allowed by CORS'));
+    },
+    methods: ['GET', 'POST', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
+}));
+
+app.use(express.json({ limit: '100kb' }));
+
+// Lightweight in-memory rate limiter (per key + sliding fixed window)
+function createRateLimiter({ windowMs, max, keyFn, message }) {
+    const hits = new Map();
+    const cleanupTimer = setInterval(() => {
+        const now = Date.now();
+        for (const [key, entry] of hits) {
+            if (entry.resetAt <= now) hits.delete(key);
+        }
+    }, Math.max(windowMs, 60_000));
+    cleanupTimer.unref();
+
+    return (req, res, next) => {
+        const now = Date.now();
+        const key = keyFn(req);
+        const entry = hits.get(key);
+
+        if (!entry || entry.resetAt <= now) {
+            hits.set(key, { count: 1, resetAt: now + windowMs });
+            return next();
+        }
+
+        if (entry.count >= max) {
+            const retryAfter = Math.ceil((entry.resetAt - now) / 1000);
+            res.setHeader('Retry-After', String(Math.max(1, retryAfter)));
+            return res.status(429).json({ error: message });
+        }
+
+        entry.count += 1;
+        return next();
+    };
+}
+
+const analyzeLimiter = createRateLimiter({
+    windowMs: 15 * 60 * 1000,
+    max: 10,
+    keyFn: (req) => `analyze:${req.auth?.userId || req.ip}`,
+    message: 'Too many analysis requests. Please wait a few minutes and try again.',
+});
+
+const shareCreateLimiter = createRateLimiter({
+    windowMs: 15 * 60 * 1000,
+    max: 30,
+    keyFn: (req) => `share-create:${req.auth?.userId || req.ip}`,
+    message: 'Too many share link requests. Please try again shortly.',
+});
+
+const shareViewLimiter = createRateLimiter({
+    windowMs: 60 * 1000,
+    max: 60,
+    keyFn: (req) => `share-view:${req.ip}`,
+    message: 'Too many requests. Please slow down and try again.',
+});
 
 const PDF_SIGNATURE = Buffer.from('%PDF-');
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DEFAULT_ROADMAP_DAYS = 90;
 const MIN_ROADMAP_DAYS = 1;
 const MAX_ROADMAP_DAYS = 365;
+const MAX_RESUME_TEXT_LENGTH = 50_000;
+const MAX_JD_LENGTH = 50_000;
 
 function isValidPdfBuffer(buffer) {
     if (!Buffer.isBuffer(buffer) || buffer.length < PDF_SIGNATURE.length) {
@@ -285,7 +371,7 @@ async function requireClerkAuth(req, res, next) {
     }
 }
 
-app.post('/analyze', requireClerkAuth, (req, res, next) => {
+app.post('/analyze', requireClerkAuth, analyzeLimiter, (req, res, next) => {
     upload.single('resume')(req, res, (err) => {
         if (err) {
             const messages = {
@@ -311,6 +397,10 @@ app.post('/analyze', requireClerkAuth, (req, res, next) => {
             return res.status(400).json({ error: "Missing resume or job description." });
         }
 
+        if (jobDescription.length > MAX_JD_LENGTH) {
+            return res.status(400).json({ error: "Job description is too long. Please shorten it and try again." });
+        }
+
         // Validate optional custom roadmap days (default: 90 => 30-60-90 roadmap)
         const { days: roadmapDays, error: daysError } = parseRoadmapDays(req.body.roadmapDays);
         if (daysError) {
@@ -333,6 +423,10 @@ app.post('/analyze', requireClerkAuth, (req, res, next) => {
 
         if (!resumeText) {
             return res.status(400).json({ error: "No readable text found in the PDF. Please upload a text-based PDF resume." });
+        }
+
+        if (resumeText.length > MAX_RESUME_TEXT_LENGTH) {
+            return res.status(400).json({ error: "Resume text is too long to process safely. Please upload a concise resume (under 50,000 characters)." });
         }
 
         const expectedPhases = buildRoadmapPlan(roadmapDays);
@@ -465,18 +559,35 @@ Verification checklist before responding:
 
     } catch (error) {
         console.error("Total AI Failure:", error);
-        res.status(500).json({ error: `Both primary and backup AIs failed: ${error.message}` });
+        res.status(500).json({ error: "Analysis failed because both AI providers are temporarily unavailable. Please try again later." });
     }
 });
 
-// Fetch past analyses from the database
+// Fetch past analyses from the database (omit internal userId field)
 app.get('/history', requireClerkAuth, async (req, res) => {
     try {
         const userId = req.auth.userId;
         const pastAnalyses = await prisma.analysis.findMany({
             where: { userId: userId },
             orderBy: { createdAt: 'desc' },
-            take: 20
+            take: 20,
+            select: {
+                id: true,
+                shareId: true,
+                isShared: true,
+                jobDescription: true,
+                gapScore: true,
+                matchedSkills: true,
+                missingSkills: true,
+                missingSkillsDetails: true,
+                summary: true,
+                roadmapDays: true,
+                roadmapPhases: true,
+                roadmap30: true,
+                roadmap60: true,
+                roadmap90: true,
+                createdAt: true,
+            },
         });
         res.json(pastAnalyses.map((record) => formatAnalysisRecord(record)));
     } catch (error) {
@@ -486,10 +597,10 @@ app.get('/history', requireClerkAuth, async (req, res) => {
 });
 
 // Enable public read-only sharing for a specific analysis owned by the signed-in user
-app.post('/analyses/:id/share', requireClerkAuth, async (req, res) => {
+app.post('/analyses/:id/share', requireClerkAuth, shareCreateLimiter, async (req, res) => {
     try {
         const { id } = req.params;
-        if (!id || typeof id !== 'string') {
+        if (!id || typeof id !== 'string' || !UUID_REGEX.test(id)) {
             return res.status(400).json({ error: "Invalid analysis ID." });
         }
 
@@ -524,10 +635,10 @@ app.post('/analyses/:id/share', requireClerkAuth, async (req, res) => {
 });
 
 // Public read-only endpoint for viewing a shared analysis (never exposes userId)
-app.get('/share/:shareId', async (req, res) => {
+app.get('/share/:shareId', shareViewLimiter, async (req, res) => {
     try {
         const { shareId } = req.params;
-        if (!shareId || typeof shareId !== 'string' || shareId.length > 100) {
+        if (!shareId || typeof shareId !== 'string' || !UUID_REGEX.test(shareId)) {
             return res.status(400).json({ error: "Invalid share link." });
         }
 
@@ -563,20 +674,45 @@ app.get('/share/:shareId', async (req, res) => {
     }
 });
 
+// Graceful CORS rejection handler (return 403 instead of raw 500 stack trace)
+app.use((err, req, res, next) => {
+    if (err?.message === 'Not allowed by CORS') {
+        return res.status(403).json({ error: 'Origin not allowed by CORS policy.' });
+    }
+    console.error('Unhandled Express error:', err);
+    return res.status(500).json({ error: 'Internal server error.' });
+});
+
 // Global error handlers — prevent silent crashes
-// Added global crash protections to prevent the server from dying silently in production.
-process.on('unhandledRejection', (reason, promise) => {
-    console.error(' Unhandled Rejection:', reason);
+process.on('unhandledRejection', (reason) => {
+    console.error('Unhandled Rejection:', reason);
 });
 
 process.on('uncaughtException', (err) => {
-    console.error(' Uncaught Exception:', err);
+    console.error('Uncaught Exception:', err);
     process.exit(1);
 });
 
 const server = app.listen(PORT, () => {
-    console.log(` High-Availability AI Server running on http://localhost:${PORT}`);
+    console.log(`High-Availability AI Server running on http://localhost:${PORT}`);
 });
+
+async function shutdown(signal) {
+    console.log(`Received ${signal}. Shutting down gracefully...`);
+    server.close(async () => {
+        try {
+            await prisma.$disconnect();
+            await pool.end();
+        } catch (err) {
+            console.error('Error during shutdown:', err);
+        } finally {
+            process.exit(0);
+        }
+    });
+}
+
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
 
 // UPDATE 10: Added a specific check for "Port Already in Use" errors to guide you if the server is stuck.
 server.on('error', (err) => {

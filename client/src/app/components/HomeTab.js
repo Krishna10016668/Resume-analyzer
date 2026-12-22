@@ -32,8 +32,8 @@ export default function HomeTab({ isSignedIn, onNavigate }) {
         </h1>
         <p style={{ color: 'var(--text-secondary)', fontSize: 15, lineHeight: 1.7, marginTop: 16, maxWidth: 420 }}>
           {isSignedIn
-            ? `Welcome back, ${userName}! Run unlimited dual-engine AI scans, generate tailored 30-60-90 day roadmaps, and track your assessment history.`
-            : "Sign in to access dual-engine resume matching, extract missing skill gaps, and generate customized 30-60-90 day technical career roadmaps."}
+            ? `Welcome back, ${userName}! Run dual-engine AI resume scans, build custom-day or 30-60-90 day roadmaps, download reports, and share public links.`
+            : "Sign in to run dual-engine resume matching, identify skill gaps, generate custom-day or 30-60-90 day roadmaps, download reports, and share results."}
         </p>
       </div>
 
@@ -103,14 +103,14 @@ export default function HomeTab({ isSignedIn, onNavigate }) {
         <div className="timeline" style={{ marginTop: 20 }}>
           <div className="timeline-item">
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-              <span style={{ fontWeight: 700, fontSize: 14 }}>Day 0-30: Foundation Gap</span>
+              <span style={{ fontWeight: 700, fontSize: 14 }}>Days 1–30: Foundation Gap</span>
               <span className="badge badge-red" style={{ padding: '2px 8px', fontSize: 10 }}>Critical</span>
             </div>
             <p style={{ color: 'var(--text-secondary)', fontSize: 13, margin: 0 }}>Master distributed systems architecture patterns & caching strategies.</p>
           </div>
           <div className="timeline-item">
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-              <span style={{ fontWeight: 700, fontSize: 14 }}>Day 30-60: Practical Project</span>
+              <span style={{ fontWeight: 700, fontSize: 14 }}>Days 31–60: Practical Project</span>
             </div>
             <p style={{ color: 'var(--text-secondary)', fontSize: 13, margin: 0 }}>Build production-ready microservices with resilient failover logic.</p>
           </div>
@@ -123,7 +123,7 @@ export default function HomeTab({ isSignedIn, onNavigate }) {
           <svg width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
             <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>
           </svg>
-          Processing Speed: ~1.2s with Google Gemini & Groq Failover
+          Dual-Engine Failover: Google Gemini & Groq
         </span>
       </div>
     </div>
