@@ -45,7 +45,13 @@ analyzeBtn.addEventListener('click', () => {
         method: 'POST',
         body: formData
     })
-        .then(response => response.json()) // 3. Catch the server's reply
+        .then(async response => {
+            const data = await response.json();
+            if (response.status === 401) {
+                throw new Error(data.error || "Authentication required. Please use the Next.js app in client/.");
+            }
+            return data;
+        }) // 3. Catch the server's reply
         .then(data => {
             // FIX: Check if the server sent an error!
             // UPDATE 13: Added logic to catch soft 500 errors sent by our backend.
@@ -70,7 +76,9 @@ analyzeBtn.addEventListener('click', () => {
         .catch(error => {
             console.error("Network Error:", error);
             // Created a fallback UI state if the server is completely offline or dead.
-            resultBox.innerText = "CRITICAL ERROR: Could not connect to backend.";
+            resultBox.innerText = error.message
+                ? "ERROR: " + error.message
+                : "CRITICAL ERROR: Could not connect to backend.";
             resultBox.style.display = 'block';
             resultBox.style.color = "red";
 

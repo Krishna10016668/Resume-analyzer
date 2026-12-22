@@ -53,6 +53,10 @@ PORT=3000
 DATABASE_URL="postgresql://your_db_user:your_password@localhost:5432/resume_db"
 GEMINI_API_KEY="your_gemini_api_key_here"
 GROQ_API_KEY="your_groq_api_key_here"
+CLERK_SECRET_KEY="your_clerk_secret_key"
+# Optional:
+# CLERK_JWT_KEY="your_clerk_jwt_public_key"
+# CLERK_AUTHORIZED_PARTIES="http://localhost:3001,https://your-frontend-domain.com"
 ```
 
 Initialize the database:

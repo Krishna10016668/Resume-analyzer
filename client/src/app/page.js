@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { SignInButton, SignUpButton, UserButton, useUser, useClerk } from "@clerk/nextjs";
 import BottomNav from "./components/BottomNav";
 import HomeTab from "./components/HomeTab";
@@ -8,46 +8,10 @@ import HistoryTab from "./components/HistoryTab";
 import ProfileTab from "./components/ProfileTab";
 import ResultsView from "./components/ResultsView";
 
-export default function Home() {
-  const { isLoaded, isSignedIn, user } = useUser();
-  const { openSignIn } = useClerk();
-  const [activeTab, setActiveTab] = useState("home");
-  const [result, setResult] = useState(null);
-
-  // If user signs out while on a protected tab, redirect to home
-  useEffect(() => {
-    if (isLoaded && !isSignedIn && activeTab !== "home") {
-      setActiveTab("home");
-    }
-  }, [isLoaded, isSignedIn, activeTab]);
-
-  const handleNavigate = (tab) => {
-    const protectedTabs = ["scan", "history", "profile", "results"];
-    if (protectedTabs.includes(tab) && !isSignedIn) {
-      if (openSignIn) {
-        openSignIn();
-      }
-      return;
-    }
-    setActiveTab(tab);
-  };
-
-  const handleRequireAuth = (tabName) => {
-    if (openSignIn) {
-      openSignIn();
-    }
-  };
-
-  const showResults = (data) => {
-    setResult(data);
-    setActiveTab("results");
-  };
-
-  const userId = user?.id || "";
-
-  const TopBar = () => (
+function TopBar({ isLoaded, isSignedIn, user, onHome }) {
+  return (
     <div className="top-bar">
-      <div className="top-bar-title" style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer' }} onClick={() => setActiveTab("home")}>
+      <div className="top-bar-title" style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer' }} onClick={onHome}>
         <div style={{
           width: 32,
           height: 32,
@@ -69,7 +33,7 @@ export default function Home() {
         {isLoaded ? (
           isSignedIn ? (
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span style={{ fontSize: 12, color: 'var(--text-secondary)', display: 'none', smDisplay: 'inline' }}>
+              <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
                 {user.firstName || user.fullName || "Account"}
               </span>
               <UserButton afterSignOutUrl="/" />
@@ -89,11 +53,43 @@ export default function Home() {
       </div>
     </div>
   );
+}
+
+export default function Home() {
+  const { isLoaded, isSignedIn, user } = useUser();
+  const { openSignIn } = useClerk();
+  const [activeTab, setActiveTab] = useState("home");
+  const [result, setResult] = useState(null);
+
+  // If user is signed out, always render the home tab without cascading setState
+  const currentTab = isLoaded && !isSignedIn ? "home" : activeTab;
+
+  const handleNavigate = (tab) => {
+    const protectedTabs = ["scan", "history", "profile", "results"];
+    if (protectedTabs.includes(tab) && !isSignedIn) {
+      if (openSignIn) {
+        openSignIn();
+      }
+      return;
+    }
+    setActiveTab(tab);
+  };
+
+  const handleRequireAuth = () => {
+    if (openSignIn) {
+      openSignIn();
+    }
+  };
+
+  const showResults = (data) => {
+    setResult(data);
+    setActiveTab("results");
+  };
 
   return (
     <div className="app-shell" style={{ minHeight: '100vh', paddingBottom: 'var(--nav-height)', position: 'relative' }}>
       <div style={{ padding: '0 20px' }}>
-        <TopBar />
+        <TopBar isLoaded={isLoaded} isSignedIn={isSignedIn} user={user} onHome={() => setActiveTab("home")} />
 
         {/* Loading state before Clerk is ready */}
         {!isLoaded && (
@@ -108,21 +104,21 @@ export default function Home() {
         {/* Loaded State */}
         {isLoaded && (
           <>
-            {activeTab === "home" && (
+            {currentTab === "home" && (
               <HomeTab isSignedIn={isSignedIn} onNavigate={handleNavigate} />
             )}
 
             {/* Protected: Scan Tab */}
-            {activeTab === "scan" && (
+            {currentTab === "scan" && (
               isSignedIn ? (
-                <ScanTab userId={userId} onResult={showResults} />
+                <ScanTab onResult={showResults} />
               ) : (
                 <AuthRequiredGate onLogin={() => openSignIn && openSignIn()} tabName="Resume Assessment" />
               )
             )}
 
             {/* Protected: Results View */}
-            {activeTab === "results" && (
+            {currentTab === "results" && (
               isSignedIn ? (
                 <ResultsView result={result} onBack={() => setActiveTab("scan")} onSave={() => setActiveTab("history")} />
               ) : (
@@ -131,16 +127,16 @@ export default function Home() {
             )}
 
             {/* Protected: History Tab */}
-            {activeTab === "history" && (
+            {currentTab === "history" && (
               isSignedIn ? (
-                <HistoryTab userId={userId} />
+                <HistoryTab />
               ) : (
                 <AuthRequiredGate onLogin={() => openSignIn && openSignIn()} tabName="Scan History" />
               )
             )}
 
             {/* Protected: Profile Tab */}
-            {activeTab === "profile" && (
+            {currentTab === "profile" && (
               isSignedIn ? (
                 <ProfileTab />
               ) : (
@@ -152,7 +148,7 @@ export default function Home() {
       </div>
 
       <BottomNav
-        active={activeTab}
+        active={currentTab}
         onChange={handleNavigate}
         isSignedIn={isSignedIn}
         onRequireAuth={handleRequireAuth}

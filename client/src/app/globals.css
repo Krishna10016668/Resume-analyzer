@@ -796,3 +796,82 @@ textarea.input-dark {
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+/* ===== CUSTOM ROADMAP PRESET PILLS ===== */
+.preset-pill {
+  background: var(--bg-primary);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-card);
+  border-radius: 50px;
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.preset-pill:hover {
+  border-color: var(--accent-cyan);
+  color: var(--text-primary);
+}
+
+.preset-pill.active {
+  background: var(--accent-cyan-dim);
+  color: var(--accent-cyan);
+  border-color: var(--accent-cyan);
+}
+
+/* ===== ROADMAP DELIVERABLES ===== */
+.roadmap-deliverables {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.roadmap-deliverables li {
+  margin-bottom: 4px;
+}
+
+/* ===== PRINT / SAVE AS PDF ===== */
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #111827 !important;
+  }
+
+  .no-print,
+  .bottom-nav,
+  .top-bar {
+    display: none !important;
+  }
+
+  .app-shell {
+    max-width: 100% !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  .print-card,
+  .glass-card-static {
+    background: #f9fafb !important;
+    border: 1px solid #d1d5db !important;
+    color: #111827 !important;
+    backdrop-filter: none !important;
+    box-shadow: none !important;
+    break-inside: avoid;
+  }
+
+  .print-report h1,
+  .print-report h3,
+  .print-report strong,
+  .print-report span {
+    color: #111827 !important;
+  }
+
+  .print-report p,
+  .print-report li {
+    color: #374151 !important;
+  }
+}

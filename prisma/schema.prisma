@@ -11,15 +11,21 @@ datasource db {
 // our Database Tables -
 
 // This table will save every analysis your AI generates!
-model analysis{
-  id             String   @id @default(uuid()) // A unique random ID for every scan
-  userId         String   @default("")  // The Clerk user ID who ran this scan
-  jobDescription String   // We save the JD they pasted
-  gapScore       Int      // The overall match score (0-100)
-  missingSkills  String   // The extracted skills list
-  summary        String   // The AI's reasoning
-  roadmap30      String   // Month 1 plan
-  roadmap60      String   // Month 2 plan
-  roadmap90      String   // Month 3 plan
-  createdAt      DateTime @default(now()) // Automatically saves the exact date and time 
+model analysis {
+  id                   String   @id @default(uuid()) // A unique random ID for every scan
+  userId               String   @default("")        // The Clerk user ID who ran this scan
+  shareId              String?  @unique             // Public random token created when sharing
+  isShared             Boolean  @default(false)     // Only publicly readable when explicitly shared
+  jobDescription       String                       // We save the JD they pasted
+  gapScore             Int                          // The overall match score (0-100)
+  matchedSkills        Json?                        // Evidence-backed matched skills/strengths
+  missingSkills        String                       // Plain-text skill list (backwards compatible)
+  missingSkillsDetails Json?                        // Structured gaps with importance, reason, and action
+  summary              String                       // The AI's detailed reasoning
+  roadmapDays          Int      @default(90)        // Total roadmap duration in days (default 90 => 30-60-90)
+  roadmapPhases        Json?                        // Structured roadmap phases for custom duration
+  roadmap30            String                       // Phase 1 plan (kept for backwards compatibility)
+  roadmap60            String                       // Phase 2 plan (kept for backwards compatibility)
+  roadmap90            String                       // Phase 3 plan (kept for backwards compatibility)
+  createdAt            DateTime @default(now())     // Automatically saves the exact date and time
 }

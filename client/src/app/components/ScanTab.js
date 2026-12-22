@@ -1,9 +1,15 @@
 "use client";
 import { useState, useRef } from "react";
+import { useAuth } from "@clerk/nextjs";
+import { getRoadmapPreview, normalizeReport } from "../lib/reportUtils";
 
-export default function ScanTab({ userId, onResult }) {
+const DAY_PRESETS = [7, 14, 30, 60, 90];
+
+export default function ScanTab({ onResult }) {
+  const { isSignedIn, getToken } = useAuth();
   const [file, setFile] = useState(null);
   const [jobDescription, setJobDescription] = useState("");
+  const [roadmapDays, setRoadmapDays] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [dragOver, setDragOver] = useState(false);
@@ -12,40 +18,77 @@ export default function ScanTab({ userId, onResult }) {
   const handleDrop = (e) => {
     e.preventDefault(); setDragOver(false);
     const f = e.dataTransfer.files[0];
-    if (f && (f.type === "application/pdf" || f.name.endsWith(".pdf") || f.name.endsWith(".docx"))) setFile(f);
+    if (!f) return;
+    if (f.type === "application/pdf" || f.name.toLowerCase().endsWith(".pdf")) {
+      setError("");
+      setFile(f);
+    } else {
+      setError("Only PDF resumes are supported.");
+    }
+  };
+
+  const handleDaysChange = (value) => {
+    // Allow empty string (default 30-60-90) or digits only
+    if (value === "" || /^\d+$/.test(value)) {
+      setRoadmapDays(value);
+    }
   };
 
   const handleAnalyze = async () => {
-    if (!userId) { setError("Authentication required. Please sign in to analyze resumes."); return; }
+    if (!isSignedIn) { setError("Authentication required. Please sign in to analyze resumes."); return; }
     if (!file) { setError("Please upload a PDF resume first."); return; }
+    if (!(file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf"))) {
+      setError("Only PDF resumes are supported.");
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setError("Resume file is too large. Maximum allowed size is 10MB.");
+      return;
+    }
     if (!jobDescription.trim()) { setError("Please paste a job description."); return; }
+
+    const trimmedDays = roadmapDays.trim();
+    if (trimmedDays !== "") {
+      const parsedDays = Number.parseInt(trimmedDays, 10);
+      if (!Number.isFinite(parsedDays) || parsedDays < 1) {
+        setError("Roadmap duration must be at least 1 day.");
+        return;
+      }
+      if (parsedDays > 365) {
+        setError("Roadmap duration cannot exceed 365 days.");
+        return;
+      }
+    }
+
     setError(""); setLoading(true);
     const formData = new FormData();
     formData.append("resume", file);
     formData.append("jobDescription", jobDescription);
-    formData.append("userId", userId);
+    if (trimmedDays !== "") {
+      formData.append("roadmapDays", trimmedDays);
+    }
+
     try {
+      const token = await getToken();
+      if (!token) {
+        setError("Authentication required. Please sign in again.");
+        return;
+      }
       const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000';
-      const response = await fetch(`${API_URL}/analyze`, { method: "POST", body: formData });
+      const response = await fetch(`${API_URL}/analyze`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+        body: formData,
+      });
       const data = await response.json();
       if (data.error) { setError(`SERVER ERROR: ${data.error}`); }
       else {
-        const t = data.analysis;
-        const scoreMatch = t.match(/GAP SCORE:\s*(\d+)/i);
-        const skillsMatch = t.match(/MISSING SKILLS:\s*([\s\S]*?)(?=SUMMARY:|$)/i);
-        const summaryMatch = t.match(/SUMMARY:\s*([\s\S]*?)(?=ROADMAP_30:|$)/i);
-        const rm30 = t.match(/ROADMAP_30:\s*([\s\S]*?)(?=ROADMAP_60:|$)/i);
-        const rm60 = t.match(/ROADMAP_60:\s*([\s\S]*?)(?=ROADMAP_90:|$)/i);
-        const rm90 = t.match(/ROADMAP_90:\s*([\s\S]*)/i);
-        onResult({
-          score: scoreMatch ? parseInt(scoreMatch[1]) : 0,
-          skills: skillsMatch ? skillsMatch[1].trim() : "No missing skills listed.",
-          summary: summaryMatch ? summaryMatch[1].trim() : t,
-          roadmap30: rm30 ? rm30[1].trim() : "Review job fundamentals.",
-          roadmap60: rm60 ? rm60[1].trim() : "Build a project using missing skills.",
-          roadmap90: rm90 ? rm90[1].trim() : "Prepare for interviews.",
-          jobDescription: jobDescription.substring(0, 60),
-        });
+        const analysis = data.analysis;
+        if (!analysis || typeof analysis !== "object") {
+          setError("SERVER ERROR: Received an invalid analysis format.");
+          return;
+        }
+        onResult(normalizeReport(analysis));
       }
     } catch { setError("Could not connect to backend. Is the server running?"); }
     finally { setLoading(false); }
@@ -55,7 +98,7 @@ export default function ScanTab({ userId, onResult }) {
     <div className="animate-fade-in-up stagger-children" style={{paddingTop:8}}>
       <h1 style={{fontSize:32,fontWeight:800,margin:'0 0 8px'}}>New Assessment</h1>
       <p style={{color:'var(--text-secondary)',fontSize:14,margin:'0 0 28px',lineHeight:1.6}}>
-        Upload candidate documents and target profile for match analysis.
+        Upload candidate documents, target profile, and an optional custom roadmap duration.
       </p>
 
       {/* Source Document */}
@@ -68,7 +111,16 @@ export default function ScanTab({ userId, onResult }) {
           onDragLeave={() => setDragOver(false)}
           onDrop={handleDrop}
         >
-          <input ref={fileRef} type="file" accept=".pdf,.docx" onChange={e => setFile(e.target.files[0])} style={{display:'none'}} />
+          <input ref={fileRef} type="file" accept=".pdf,application/pdf" onChange={e => {
+            const f = e.target.files[0];
+            if (!f) return;
+            if (f.type === "application/pdf" || f.name.toLowerCase().endsWith(".pdf")) {
+              setError("");
+              setFile(f);
+            } else {
+              setError("Only PDF resumes are supported.");
+            }
+          }} style={{display:'none'}} />
           {file ? (
             <>
               <svg width="32" height="32" fill="none" stroke="var(--accent-green)" strokeWidth="2" viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 11-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
@@ -80,7 +132,7 @@ export default function ScanTab({ userId, onResult }) {
               <svg width="32" height="32" fill="none" stroke="var(--accent-cyan)" strokeWidth="2" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
               <p style={{fontWeight:600,marginTop:12,marginBottom:4}}>Drag & drop resume here</p>
               <p style={{color:'var(--text-muted)',fontSize:13,margin:'0 0 8px'}}>or tap to browse local files</p>
-              <span className="badge badge-cyan" style={{fontSize:10}}>PDF, DOCX (Max 10MB)</span>
+              <span className="badge badge-cyan" style={{fontSize:10}}>PDF (Max 10MB)</span>
             </>
           )}
         </div>
@@ -105,7 +157,7 @@ export default function ScanTab({ userId, onResult }) {
       )}
 
       {/* Target Requisition */}
-      <div style={{marginBottom:28}}>
+      <div style={{marginBottom:24}}>
         <h3 className="section-label">Target Requisition</h3>
         <div className="glass-card-static" style={{padding:20}}>
           <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:12}}>
@@ -123,6 +175,58 @@ export default function ScanTab({ userId, onResult }) {
             onChange={e => setJobDescription(e.target.value)}
             style={{background:'var(--bg-primary)',border:'1px solid var(--border-subtle)'}}
           />
+        </div>
+      </div>
+
+      {/* Custom Roadmap Duration (Optional) */}
+      <div style={{marginBottom:28}}>
+        <h3 className="section-label">Roadmap Duration (Optional)</h3>
+        <div className="glass-card-static" style={{padding:20}}>
+          <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:10,gap:8,flexWrap:'wrap'}}>
+            <label htmlFor="roadmap-days-input" style={{fontSize:12,fontWeight:600,color:'var(--text-secondary)'}}>
+              Target preparation days (min: 1, max: 365)
+            </label>
+            {roadmapDays !== "" && (
+              <button
+                type="button"
+                onClick={() => setRoadmapDays("")}
+                style={{background:'none',border:'none',color:'var(--accent-cyan)',fontSize:11,fontWeight:600,cursor:'pointer',padding:0}}
+              >
+                Reset to 30-60-90 default
+              </button>
+            )}
+          </div>
+          <input
+            id="roadmap-days-input"
+            type="number"
+            min="1"
+            max="365"
+            step="1"
+            inputMode="numeric"
+            className="input-dark"
+            placeholder="Leave empty for default 30-60-90 day roadmap"
+            value={roadmapDays}
+            onChange={e => handleDaysChange(e.target.value)}
+            style={{background:'var(--bg-primary)',border:'1px solid var(--border-subtle)'}}
+          />
+          <div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:12}}>
+            {DAY_PRESETS.map(preset => {
+              const isSelected = roadmapDays === String(preset) || (roadmapDays === "" && preset === 90);
+              return (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => setRoadmapDays(preset === 90 ? "" : String(preset))}
+                  className={`preset-pill ${isSelected ? 'active' : ''}`}
+                >
+                  {preset === 90 ? "90d (Default)" : `${preset}d`}
+                </button>
+              );
+            })}
+          </div>
+          <p style={{color:'var(--text-muted)',fontSize:12,margin:'10px 0 0',lineHeight:1.5}}>
+            {getRoadmapPreview(roadmapDays)}
+          </p>
         </div>
       </div>
 
