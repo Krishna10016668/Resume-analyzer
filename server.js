@@ -472,29 +472,31 @@ Verification checklist before responding:
         // Custom failover engine: primary Google Gemini, backup Groq
         try {
             console.log(" Attempting primary AI (Google Gemini)...");
-            const { output } = await generateText({
+            const { output, usage } = await generateText({
                 model: google('gemini-3.6-flash'), // Primary Brain
                 system: SYSTEM_PROMPT,
                 prompt: prompt,
                 temperature: 0.2,
+                maxOutputTokens: 4096,
                 output: structuredOutput,
             });
             parsedAnalysis = AnalysisSchema.parse(output);
-            console.log(" Gemini succeeded!");
+            console.log(` Gemini succeeded! (tokens: in=${usage?.inputTokens ?? '?'}, out=${usage?.outputTokens ?? '?'}, total=${usage?.totalTokens ?? '?'})`);
 
         } catch (geminiError) {
             console.warn(" Gemini failed! Switching to backup AI (Groq)...", geminiError.message || geminiError);
 
             // If Gemini fails, Groq takes over instantly
-            const { output } = await generateText({
+            const { output, usage } = await generateText({
                 model: groq('openai/gpt-oss-120b'), // Backup Brain
                 system: SYSTEM_PROMPT,
                 prompt: prompt,
                 temperature: 0.2,
+                maxOutputTokens: 4096,
                 output: structuredOutput,
             });
             parsedAnalysis = AnalysisSchema.parse(output);
-            console.log(" Groq succeeded!");
+            console.log(` Groq succeeded! (tokens: in=${usage?.inputTokens ?? '?'}, out=${usage?.outputTokens ?? '?'}, total=${usage?.totalTokens ?? '?'})`);
         }
 
         const normalizedPhases = normalizeRoadmapPhases(parsedAnalysis.roadmapPhases, expectedPhases);
